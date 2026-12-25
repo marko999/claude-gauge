@@ -77,6 +77,7 @@ public func mergeRefreshedCredentials(
     accessToken: String,
     refreshToken: String?,
     expiresIn: TimeInterval,
+    refreshTokenExpiresIn: TimeInterval? = nil,
     scopes: [String]?,
     now: Date = Date()
 ) -> Data? {
@@ -89,6 +90,12 @@ public func mergeRefreshedCredentials(
         oauth["refreshToken"] = refreshToken
     }
     oauth["expiresAt"] = NSNumber(value: Int64((now.timeIntervalSince1970 + expiresIn) * 1000))
+    // Like Claude Code: keep the stored expiry when the server does not send a new one.
+    if let refreshTokenExpiresIn {
+        oauth["refreshTokenExpiresAt"] = NSNumber(
+            value: Int64((now.timeIntervalSince1970 + refreshTokenExpiresIn) * 1000)
+        )
+    }
     if let scopes, !scopes.isEmpty {
         oauth["scopes"] = scopes
     }
@@ -149,10 +156,32 @@ private func runSecurity(_ arguments: [String], timeoutSeconds: TimeInterval = 1
     return ProcessOutput(status: process.terminationStatus, stdout: outData)
 }
 
-public enum KeychainReadResult: Sendable {
+public enum KeychainReadResult: Equatable, Sendable {
     case ok(ClaudeCredentials)
     case missing
+    /// The item exists but holds no login: Claude Code blanks the tokens in place when
+    /// the server rejects its refresh token, and keeps MCP logins in the same item.
+    case signedOut
     case failed(String)
+}
+
+/// Interpret the Keychain item's JSON document.
+public func classifyClaudeCredentials(
+    _ data: Data,
+    service: String = claudeCredentialsService
+) -> KeychainReadResult {
+    if let credentials = parseClaudeCredentials(data) {
+        return .ok(credentials)
+    }
+    if let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        guard let stored = root[oauthKey], !(stored is NSNull) else {
+            return .signedOut
+        }
+        if let oauth = stored as? [String: Any], (oauth["accessToken"] as? String)?.isEmpty == true {
+            return .signedOut
+        }
+    }
+    return .failed("Keychain item \"\(service)\" has an unexpected format.")
 }
 
 /// Read the Claude Code login. Token bytes stay in memory only.
@@ -169,10 +198,7 @@ public func readClaudeCredentialsFromKeychain(
     while let last = data.last, last == 0x0A || last == 0x0D {
         data.removeLast()
     }
-    guard let credentials = parseClaudeCredentials(data) else {
-        return .failed("Keychain item \"\(service)\" has an unexpected format.")
-    }
-    return .ok(credentials)
+    return classifyClaudeCredentials(data, service: service)
 }
 
 /// Account name of the existing item (Claude Code uses the macOS username).

@@ -6,11 +6,13 @@ DIST="${ROOT}/dist"
 APP="${DIST}/ClaudeGauge.app"
 BIN_NAME="ClaudeGauge"
 PLIST_SRC="${ROOT}/Resources/Info.plist"
+# See SWIFT_BUILD_SYSTEM in the Makefile.
+BUILD_ARGS=(-c release --build-system "${SWIFT_BUILD_SYSTEM:-native}")
 
 cd "${ROOT}"
-swift build -c release
+swift build "${BUILD_ARGS[@]}"
 
-BIN="$(swift build -c release --show-bin-path)/${BIN_NAME}"
+BIN="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)/${BIN_NAME}"
 if [[ ! -x "${BIN}" ]]; then
   echo "error: release binary not found at ${BIN}" >&2
   exit 1

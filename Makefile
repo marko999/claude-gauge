@@ -7,15 +7,20 @@ VERSION := 0.2.1
 RELEASE_ZIP := $(DIST)/ClaudeGauge-v$(VERSION)-macOS-arm64.zip
 RELEASE_SHA := $(RELEASE_ZIP).sha256
 
+# Swift 6.4 defaults to `swiftbuild`, which can fail with Command Line Tools only
+# ("Unknown error parsing property list"). Override: make app SWIFT_BUILD_SYSTEM=swiftbuild
+SWIFT_BUILD_SYSTEM ?= native
+export SWIFT_BUILD_SYSTEM
+
 .PHONY: all build test app run clean smoke-check release-zip
 
 all: test app
 
 build:
-	cd "$(ROOT)" && swift build -c release
+	cd "$(ROOT)" && swift build -c release --build-system $(SWIFT_BUILD_SYSTEM)
 
 test:
-	cd "$(ROOT)" && swift run --package-path "$(ROOT)" ClaudeGaugeCoreTests
+	cd "$(ROOT)" && swift run --build-system $(SWIFT_BUILD_SYSTEM) --package-path "$(ROOT)" ClaudeGaugeCoreTests
 
 app: build
 	bash "$(ROOT)/scripts/build-app.sh"

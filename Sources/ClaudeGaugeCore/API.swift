@@ -34,7 +34,14 @@ public enum UsageFetchResult: Sendable {
 }
 
 public enum TokenRefreshResult: Sendable {
-    case ok(accessToken: String, refreshToken: String?, expiresIn: TimeInterval, scopes: [String]?)
+    /// `refreshTokenExpiresIn` is nil when the server does not report it.
+    case ok(
+        accessToken: String,
+        refreshToken: String?,
+        expiresIn: TimeInterval,
+        refreshTokenExpiresIn: TimeInterval?,
+        scopes: [String]?
+    )
     /// The server rejected the refresh token itself (invalid_grant): user must log in again.
     case rejected(String)
     case failed(String, Int?)
@@ -171,7 +178,7 @@ public func fetchUsage(accessToken: String) async -> UsageFetchResult {
     }
 }
 
-private func parseTokenResponse(_ json: Any?) -> TokenRefreshResult? {
+public func parseTokenResponse(_ json: Any?) -> TokenRefreshResult? {
     guard let root = asRecord(json),
           let access = root["access_token"] as? String,
           !access.isEmpty
@@ -189,6 +196,7 @@ private func parseTokenResponse(_ json: Any?) -> TokenRefreshResult? {
         accessToken: access,
         refreshToken: root["refresh_token"] as? String,
         expiresIn: expiresIn,
+        refreshTokenExpiresIn: asDouble(root["refresh_token_expires_in"]),
         scopes: scopes
     )
 }
