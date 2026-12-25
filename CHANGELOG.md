@@ -4,6 +4,7 @@
 
 - Say "Claude Code is signed out" with the login command when the CLI login has expired, instead of "unexpected format"
 - Store the new refresh-token expiry after a token refresh, so a valid login is not reported as expired
+- Build with SwiftPM's `native` build system by default; Swift 6.4's new default can fail with Command Line Tools only
 
 ## v0.2.1
 
