@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Say "Claude Code is signed out" with the login command when the CLI login has expired, instead of "unexpected format"
+- Store the new refresh-token expiry after a token refresh, so a valid login is not reported as expired
+
 ## v0.2.1
 
 - Menu-bar progress bars now draw the full 100 % track as an outlined capsule, so the filled part is readable against the translucent menu bar; bars are slightly larger (34×9)

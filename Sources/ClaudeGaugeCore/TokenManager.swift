@@ -11,6 +11,9 @@ public enum AccessTokenResult: Sendable {
 /// Refresh tokens are single-use, so a successful refresh must be written back or
 /// the CLI will be logged out on its next start.
 public actor ClaudeTokenManager {
+    private static let signedOutMessage =
+        "Claude Code is signed out (login expired or revoked). " + loginHint
+
     private let home: String
     private let service: String
 
@@ -26,6 +29,8 @@ public actor ClaudeTokenManager {
             credentials = value
         case .missing:
             return .needsLogin("No Claude Code login found in Keychain. " + loginHint)
+        case .signedOut:
+            return .needsLogin(Self.signedOutMessage)
         case .failed(let message):
             return .failed(message)
         }
@@ -40,7 +45,13 @@ public actor ClaudeTokenManager {
         let service = self.service
         let outcome = await RefreshLock.withLock(home: home) { () async -> AccessTokenResult in
             // Re-read under the lock: Claude Code may have rotated while we waited.
-            guard case .ok(let latest) = readClaudeCredentialsFromKeychain(service: service) else {
+            let latest: ClaudeCredentials
+            switch readClaudeCredentialsFromKeychain(service: service) {
+            case .ok(let value):
+                latest = value
+            case .signedOut:
+                return .needsLogin(Self.signedOutMessage)
+            case .missing, .failed:
                 return .needsLogin("Claude Code login disappeared from Keychain. " + loginHint)
             }
             let rotatedElsewhere = latest.accessToken != previous.accessToken
@@ -58,12 +69,13 @@ public actor ClaudeTokenManager {
             }
 
             switch await refreshOAuthToken(refreshToken: refreshToken) {
-            case .ok(let access, let newRefresh, let expiresIn, let scopes):
+            case .ok(let access, let newRefresh, let expiresIn, let refreshExpiresIn, let scopes):
                 guard let merged = mergeRefreshedCredentials(
                     into: latest.rawJSON,
                     accessToken: access,
                     refreshToken: newRefresh,
                     expiresIn: expiresIn,
+                    refreshTokenExpiresIn: refreshExpiresIn,
                     scopes: scopes
                 ) else {
                     return .ok(token: access, warning: "Refreshed, but could not rebuild Keychain JSON.")

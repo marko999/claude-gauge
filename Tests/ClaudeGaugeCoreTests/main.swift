@@ -288,8 +288,22 @@ do {
     expectEqual((root["otherTopLevel"] as? [String: Any])?["keep"] as? Bool, true, "top-level siblings preserved")
     expectEqual(
         (oauth["refreshTokenExpiresAt"] as? NSNumber)?.int64Value, 1_792_000_000_000,
-        "refresh expiry untouched"
+        "refresh expiry untouched when the server does not send one"
     )
+
+    // A refresh that reports a new refresh-token lifetime must move the stored expiry.
+    if let merged3 = mergeRefreshedCredentials(
+        into: data, accessToken: "A3", refreshToken: "R3", expiresIn: 10,
+        refreshTokenExpiresIn: 2_592_000, scopes: nil, now: now
+    ), let re3 = parseClaudeCredentials(merged3) {
+        expectEqual(
+            re3.refreshTokenExpiresAt.map { Int($0.timeIntervalSince1970) }, 1_792_692_000,
+            "refresh expiry = now + refresh_token_expires_in"
+        )
+    } else {
+        failures += 1
+        fputs("FAIL: merge3 failed\n", stderr)
+    }
 
     // Refresh without a rotated refresh token keeps the old one.
     if let merged2 = mergeRefreshedCredentials(
@@ -304,6 +318,53 @@ do {
 
     expect(parseClaudeCredentials(Data("{}".utf8)) == nil, "empty JSON rejected")
     expect(parseClaudeCredentials(Data(#"{"claudeAiOauth":{"accessToken":""}}"#.utf8)) == nil, "blank token rejected")
+}
+
+// MARK: - Keychain item classification (synthetic values only)
+
+do {
+    func classify(_ text: String) -> KeychainReadResult {
+        classifyClaudeCredentials(Data(text.utf8), service: "svc")
+    }
+    let unexpected = KeychainReadResult.failed("Keychain item \"svc\" has an unexpected format.")
+
+    if case .ok(let creds) = classify(credentialsFixture) {
+        expectEqual(creds.accessToken, "sk-ant-oat01-TESTACCESS")
+    } else {
+        expect(false, "valid login classified as ok")
+    }
+    // What Claude Code leaves behind after the server rejects its refresh token.
+    expectEqual(
+        classify(#"{"claudeAiOauth":{"accessToken":"","refreshToken":"","expiresAt":0,"refreshTokenExpiresAt":1792000000000,"scopes":["user:inference"],"subscriptionType":"max"},"mcpOAuth":{}}"#),
+        .signedOut, "blanked tokens → signed out"
+    )
+    expectEqual(classify(#"{"mcpOAuth":{"x":{}}}"#), .signedOut, "only MCP logins → signed out")
+    expectEqual(classify(#"{"claudeAiOauth":null}"#), .signedOut, "null login → signed out")
+    expectEqual(classify(#"{"claudeAiOauth":{"token":"x"}}"#), unexpected, "renamed key → unexpected format")
+    expectEqual(classify(#"{"claudeAiOauth":"x"}"#), unexpected, "wrong type → unexpected format")
+    expectEqual(classify("not json"), unexpected, "not JSON → unexpected format")
+}
+
+// MARK: - Token response
+
+do {
+    if case .ok(let access, let refresh, let expiresIn, let refreshExpiresIn, let scopes)? = parseTokenResponse(
+        json(#"{"access_token":"A","refresh_token":"R","expires_in":28800,"refresh_token_expires_in":2592000,"scope":"a b"}"#)
+    ) {
+        expectEqual(access, "A")
+        expectEqual(refresh, "R")
+        expectEqual(expiresIn, 28_800)
+        expectEqual(refreshExpiresIn, 2_592_000, "refresh_token_expires_in read")
+        expectEqual(scopes, ["a", "b"])
+    } else {
+        expect(false, "token response parsed")
+    }
+    if case .ok(_, _, _, let refreshExpiresIn, _)? = parseTokenResponse(json(#"{"access_token":"A"}"#)) {
+        expectEqual(refreshExpiresIn, nil, "missing refresh_token_expires_in stays nil")
+    } else {
+        expect(false, "minimal token response parsed")
+    }
+    expect(parseTokenResponse(json(#"{"error":"invalid_grant"}"#)) == nil, "error body is not a token")
 }
 
 // MARK: - Refresh lock (temp home)
